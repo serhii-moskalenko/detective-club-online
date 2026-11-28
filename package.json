@@ -1,0 +1,11 @@
+{
+  "name": "detective-club-online",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Неофіційний компаньйон до настільної гри Detective Club: слово й змовник на телефоні кожного гравця.",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/game.test.js && node test/api.test.js"
+  },
+  "engines": { "node": ">=18" }
+}
