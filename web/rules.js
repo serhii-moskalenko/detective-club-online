@@ -1,5 +1,7 @@
 "use strict";
-// Rules and per-player views. Pure: no network, no timers. The server calls act()/view().
+(function () {
+// Rules and per-player views. Pure: no network, no timers, no Node-only APIs.
+// One file for both modes: the server requires it (multiplayer), the page loads it (one phone passed around).
 //
 // The table game: each round the active player thinks of a word and writes it in every notebook
 // but one, shuffles them and deals them out. The player with the blank notebook is the conspirator;
@@ -273,4 +275,7 @@ function onLoad(room) {
   for (const x of Object.values(room.players)) x.online = false;
 }
 
-module.exports = { has, MIN_PLAYERS, MAX_PLAYERS, MAX_NAME, MAX_WORD, GameError, cleanText, createRoom, addPlayer, act, view, onLoad, nextActive, roundsTotal };
+const RULES = { has, MIN_PLAYERS, MAX_PLAYERS, MAX_NAME, MAX_WORD, GameError, cleanText, createRoom, addPlayer, act, view, onLoad, nextActive, roundsTotal };
+if (typeof module !== "undefined" && module.exports) module.exports = RULES;
+else window.DCORules = RULES;
+})();

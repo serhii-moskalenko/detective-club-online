@@ -1,6 +1,6 @@
 "use strict";
 // Rules and privacy, without a network: many simulated games with random players and random actions.
-const game = require("../server/game");
+const game = require("../web/rules");
 let checks = 0, fails = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log("FAIL " + m); } };
 const seeded = seed => () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };

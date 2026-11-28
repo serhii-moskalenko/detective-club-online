@@ -114,6 +114,25 @@ input:focus { border-color: var(--gold); outline: none; }
 .mini.kick { color: var(--stamp); }
 @media (max-width: 360px) { .mini { width: 34px; } .plist .tag:not(.gold) { display: none; } }
 
+/* mode menu */
+.mode { display: flex; gap: 14px; align-items: center; text-align: left; width: 100%; padding: 16px; border-radius: var(--r); border: 2px solid var(--line); background: var(--surface); min-height: 96px; }
+.mode:active { transform: translateY(1px); }
+.mode.cont { border-color: var(--gold); }
+.mode-i { width: 52px; height: 52px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 14px; background: var(--bg); color: var(--ink); }
+.mode-i svg { width: 34px; height: 34px; }
+.mode-b { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mode-t { font-family: var(--display); font-weight: 700; font-size: 1.15rem; line-height: 1.2; }
+.mode-d { font-size: 0.9rem; color: var(--muted); }
+.back { border: 0; background: none; padding: 0; min-height: 40px; text-align: left; font-weight: 700; color: var(--muted); }
+
+/* one phone: names, the pass-the-phone gate, the open card */
+.names li { padding-right: 4px; }
+.names input[type="text"] { min-height: 44px; flex: 1; font-size: 1rem; padding: 6px 10px; background: var(--surface); }
+.gate { align-items: center; padding: 26px 16px; gap: 10px; }
+.gname { font-family: var(--display); font-weight: 900; font-size: clamp(2rem, 11vw, 2.8rem); line-height: 1.1; overflow-wrap: anywhere; }
+.gate .btn { margin-top: 8px; }
+.secret.solo { min-height: 300px; }
+
 .rules summary, .hist summary { cursor: pointer; font-weight: 800; min-height: 32px; display: flex; align-items: center; }
 .rules ol { padding-left: 1.3em; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 

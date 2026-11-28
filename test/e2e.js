@@ -36,10 +36,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); 
   const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true }); };
 
   await A.goto(base + "/");
-  ok((await txt(A)).includes("Детективний клуб") && (await txt(A)).includes("Створити гру"), "home in Ukrainian");
+  ok((await txt(A)).includes("Детективний клуб") && (await txt(A)).includes("На одному телефоні") && (await txt(A)).includes("Кожен зі свого телефона"), "mode menu in Ukrainian with two modes");
   await A.click('[data-act="lang"][data-v="en"]');
-  ok((await txt(A)).includes("Create a game"), "switches to English");
+  ok((await txt(A)).includes("On one phone"), "switches to English");
   await A.click('[data-act="lang"][data-v="uk"]');
+  await shot(A, "00-modes");
+  await A.click('[data-act="mode"][data-v="online"]');
+  ok((await txt(A)).includes("Створити гру"), "multiplayer home");
   await shot(A, "01-home");
   await A.fill("#nameInput", "Оля");
   await A.click('[data-act="create"]');

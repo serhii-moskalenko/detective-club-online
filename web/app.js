@@ -56,6 +56,17 @@
       history: "Раунди", noRounds: "Жодного розкритого раунду.", oneMore: "Ще одне коло", newGame: "Нова гра (у лобі)",
       waitHostEnd: "Ведучий може почати ще одне коло або нову гру.",
       newRound: "Нова картка! Відкрийте її.",
+      modeTitle: "Як граємо?", modeSolo: "На одному телефоні", modeSoloD: "Телефон передаєте по колу: кожен таємно дивиться свою картку й передає далі.",
+      modeOnline: "Кожен зі свого телефона", modeOnlineD: "Ведучий створює гру, інші приєднуються за кодом або QR-кодом.",
+      continueSolo: "Продовжити гру на одному телефоні", backModes: "← Вибір режиму", onePhone: "Один телефон",
+      soloHint: "Впишіть імена по колу, за годинниковою стрілкою, починаючи з будь-кого. Телефон ходитиме в цьому порядку.",
+      playerN: "Гравець {n}", addPlayer: "+ Додати гравця", remove: "Прибрати {n}", namesNeeded: "Впишіть від 4 до 8 різних імен.",
+      passTo: "Передайте телефон", passActive: "Активний гравець вигадує слово. Інші не дивляться на екран.", passOther: "Тільки цей гравець дивиться на екран.",
+      imActive: "Я {n} — ввести слово", imPlayer: "Я {n} — показати картку", hideNext: "Запам’ятав(-ла) — сховати",
+      allSeen: "Усі подивилися свої картки", allSeenHint: "Покладіть телефон на стіл і грайте картами. Після голосування розкрийте змовника.",
+      seenOf: "Подивилися картку: {x} з {y}", toMenu: "Вийти в головне меню", sameAgain: "Нова гра (ті самі гравці)", changePlayers: "Змінити гравців",
+      soloRedealQ: "Ввести інше слово? Змовник лишиться той самий, телефон знову пройде по колу.", soloEndQ: "Завершити гру?",
+      setupQ: "Почати заново з вибору гравців? Поточна гра закінчиться.",
       err: {
         nameRequired: "Введіть своє ім’я.", roomFull: "У грі вже 8 гравців.", tooFewPlayers: "Замало гравців: потрібно щонайменше 4.",
         notInRoom: "Вас немає в цій грі.", hostOnly: "Це може зробити лише ведучий.", stale: "Цей крок уже неактуальний.",
@@ -106,6 +117,17 @@
       history: "Rounds", noRounds: "No revealed rounds.", oneMore: "One more lap", newGame: "New game (lobby)",
       waitHostEnd: "The host can start one more lap or a new game.",
       newRound: "New card! Open it.",
+      modeTitle: "How do you play?", modeSolo: "On one phone", modeSoloD: "Pass the phone around: everyone secretly looks at their card and passes it on.",
+      modeOnline: "Everyone on their own phone", modeOnlineD: "The host creates a game, the others join by code or QR code.",
+      continueSolo: "Continue the one-phone game", backModes: "← Choose mode", onePhone: "One phone",
+      soloHint: "Enter the names clockwise round the table, starting with anyone. The phone goes round in this order.",
+      playerN: "Player {n}", addPlayer: "+ Add a player", remove: "Remove {n}", namesNeeded: "Enter 4 to 8 different names.",
+      passTo: "Pass the phone to", passActive: "The active player thinks of a word. Nobody else looks at the screen.", passOther: "Only this player looks at the screen.",
+      imActive: "I am {n} — type the word", imPlayer: "I am {n} — show my card", hideNext: "Got it — hide",
+      allSeen: "Everyone has seen their card", allSeenHint: "Put the phone on the table and play your cards. After the vote, reveal the conspirator.",
+      seenOf: "Looked at their card: {x} of {y}", toMenu: "Back to the main menu", sameAgain: "New game (same players)", changePlayers: "Change players",
+      soloRedealQ: "Type another word? The conspirator stays the same and the phone goes round again.", soloEndQ: "End the game?",
+      setupQ: "Start over from choosing players? The current game ends.",
       err: {
         nameRequired: "Enter your name.", roomFull: "The game already has 8 players.", tooFewPlayers: "Too few players: at least 4 needed.",
         notInRoom: "You are not in this game.", hostOnly: "Only the host can do that.", stale: "This step is out of date.",
@@ -131,6 +153,14 @@
     conn: "idle", es: null, menu: false, cardOpen: null, lastKey: null, lastPhase: null, draft: "",
   };
   const joinCode = (qs.get("room") || "").replace(/\D/g, "").slice(0, 4);
+  // one phone passed around: the same rules file the server uses, run here
+  const R = window.DCORules;
+  const json = k => { try { return JSON.parse(store.get(k) || "null"); } catch (e) { return null; } };
+  S.solo = json("solo");                                   // the room object of the one-phone game
+  S.soloNames = json("soloNames") || ["", "", "", ""];
+  S.soloTurns = store.get("soloTurns") || "auto";
+  S.soloStep = "gate";                                     // "gate" (pass the phone) | "word" | "card:<id>"
+  S.mode = joinCode || (S.code && S.token) ? "online" : store.get("mode") === "solo" ? "solo" : "menu";
 
   const root = document.getElementById("root");
   const toastEl = document.getElementById("toast");
@@ -142,8 +172,9 @@
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const V = () => S.view;
   const G = () => S.view && S.view.game;
-  const nameOf = id => { const p = V() && V().players.find(x => x.id === id); return p ? p.name : "—"; };
-  const histName = (h, id) => (V() && V().players.some(x => x.id === id) ? nameOf(id) : (id === h.activeId ? h.activeName : h.conspiratorName) || "—");
+  const PL = () => (S.mode === "solo" && S.solo ? S.solo.order.filter(id => R.has(S.solo.players, id)).map(id => S.solo.players[id]) : V() ? V().players : []);
+  const nameOf = id => { const p = PL().find(x => x.id === id); return p ? p.name : "—"; };
+  const histName = (h, id) => (PL().some(x => x.id === id) ? nameOf(id) : (id === h.activeId ? h.activeName : h.conspiratorName) || "—");
 
   /* ---------- network ---------- */
   async function post(path, body) {
@@ -199,7 +230,7 @@
   function leave(msg) {
     clearTimeout(retryTimer);
     if (S.es) S.es.close();
-    S.es = null; S.view = null; S.code = null; S.menu = false; store.set("room", null);
+    S.es = null; S.view = null; S.code = null; S.menu = false; S.mode = "menu"; store.set("room", null);
     render();
     if (msg) toast(msg);
   }
@@ -275,15 +306,31 @@
   }
   const rulesList = () => `<ol>${T("rules").map(r => `<li>${esc(r)}</li>`).join("")}</ol>`;
   function seatsAfter(activeId) {
-    const ids = V().players.map(p => p.id);
+    const ids = PL().map(p => p.id);
     const i = ids.indexOf(activeId);
     return ids.slice(i + 1).concat(ids.slice(0, Math.max(i, 0))).filter(id => id !== activeId);
   }
 
   /* ---------- screens ---------- */
-  function home() {
+  function modeMenu() {
+    const sg = S.solo && S.solo.game;
     return `<div class="app">
       <div class="top"><span class="grow"></span>${langToggle()}</div>
+      <header class="brand">${LOGO}<div><h1>${esc(T("title"))}</h1><p class="muted small">${esc(T("sub"))}</p></div></header>
+      <span class="eyebrow">${esc(T("modeTitle"))}</span>
+      ${sg ? `<button class="mode cont" data-act="sContinue"><span class="mode-i">${ICON_ONE}</span><span class="mode-b"><span class="mode-t">${esc(T("continueSolo"))}</span>
+        <span class="mode-d">${esc(sg.phase === "over" ? T("over") : T("round", { r: sg.round, t: R.roundsTotal(S.solo, sg) }))}</span></span></button>` : ""}
+      <button class="mode" data-act="mode" data-v="solo"><span class="mode-i">${ICON_ONE}</span><span class="mode-b"><span class="mode-t">${esc(T("modeSolo"))}</span><span class="mode-d">${esc(T("modeSoloD"))}</span></span></button>
+      <button class="mode" data-act="mode" data-v="online"><span class="mode-i">${ICON_MANY}</span><span class="mode-b"><span class="mode-t">${esc(T("modeOnline"))}</span><span class="mode-d">${esc(T("modeOnlineD"))}</span></span></button>
+      <details class="rules card"><summary>${esc(T("howTo"))}</summary>${rulesList()}</details>
+      <p class="small muted foot">${esc(T("unofficial"))}</p>
+    </div>`;
+  }
+  const ICON_ONE = `<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="15" y="5" width="18" height="34" rx="4"/><path d="M22 34h4"/><path d="M6 44c3-4 7-6 10-6M42 44c-3-4-7-6-10-6"/></svg>`;
+  const ICON_MANY = `<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="12" width="12" height="22" rx="3"/><rect x="18" y="6" width="12" height="22" rx="3"/><rect x="32" y="12" width="12" height="22" rx="3"/><path d="M10 40c4 3 24 3 28 0"/></svg>`;
+  function home() {
+    return `<div class="app">
+      <div class="top">${joinCode ? `<span class="grow"></span>` : `<button class="back grow" data-act="modes">${esc(T("backModes"))}</button>`}${langToggle()}</div>
       <header class="brand">${LOGO}<div><h1>${esc(T("title"))}</h1><p class="muted small">${esc(T("sub"))}</p></div></header>
       <div class="card">
         <div class="field"><label for="nameInput">${esc(T("yourName"))}</label><input type="text" id="nameInput" maxlength="20" autocomplete="nickname" value="${esc(S.name)}" placeholder="${esc(T("namePh"))}"></div>
@@ -340,12 +387,14 @@
     return `<div class="roundbar"><span class="round">${esc(T("round", { r: g.round, t: g.total }))}</span>
       <span class="act">${esc(T("active"))}: <b>${esc(nameOf(g.activeId))}</b></span></div>`;
   }
+  // the conspirator's card looks like everyone else's from across the table: same paper, same ink, same layout
+  function cardFace(g) {
+    if (g.role === "conspirator") return `<span class="eyebrow">${esc(T("yourCard"))}</span><div class="word" data-fit>${esc(T("conspirator"))}</div><p class="hint">${esc(T("consHint"))}</p>`;
+    return `<span class="eyebrow">${esc(g.role === "active" ? T("yourWord") : T("yourCard"))}</span><div class="word" data-fit>${esc(g.word)}</div><p class="hint">${esc(g.role === "active" ? T("activeHint") : T("detHint"))}</p>`;
+  }
   function secretCard(g) {
     const open = S.cardOpen === g.key;
-    let face;
-    // the conspirator's card looks like everyone else's from across the table: same paper, same ink, same layout
-    if (g.role === "conspirator") face = `<span class="eyebrow">${esc(T("yourCard"))}</span><div class="word" data-fit>${esc(T("conspirator"))}</div><p class="hint">${esc(T("consHint"))}</p>`;
-    else face = `<span class="eyebrow">${esc(g.role === "active" ? T("yourWord") : T("yourCard"))}</span><div class="word" data-fit>${esc(g.word)}</div><p class="hint">${esc(g.role === "active" ? T("activeHint") : T("detHint"))}</p>`;
+    const face = cardFace(g);
     return `<button class="secret${open ? " open" : ""}" data-act="card" aria-expanded="${open}">
       ${open ? `<span class="face">${face}<span class="tap">${esc(T("tapClose"))}</span></span>`
         : `<span class="back"><span class="seal" aria-hidden="true">${LOGO}</span><span class="eyebrow">${esc(T("yourCard"))}</span><span class="tap big">${esc(T("tapOpen"))}</span></span>`}
@@ -421,8 +470,140 @@
       <button class="btn" data-act="closeMenu">${esc(T("close"))}</button></div>`;
   }
 
+  /* ---------- one phone ---------- */
+  const rng = () => { try { return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296; } catch (e) { return Math.random(); } };
+  function saveSolo() {
+    store.set("solo", S.solo ? JSON.stringify(S.solo) : null);
+    store.set("soloNames", JSON.stringify(S.soloNames));
+    store.set("soloTurns", S.soloTurns);
+  }
+  function soloAct(pid, a) {
+    try { R.act(S.solo, pid, a, Date.now(), rng); }
+    catch (e) { if (!(e instanceof R.GameError)) throw e; if (e.code !== "stale") toast(E(e.code)); return false; }
+    S.soloStep = "gate"; S.menu = false;
+    saveSolo(); render();
+    return true;
+  }
+  const soloTop = () => `<div class="top"><span class="chip gcode">${esc(T("onePhone"))}</span><span class="grow"></span><button class="chip" data-act="menu">${esc(T("menu"))}</button></div>`;
+  function soloSetup() {
+    const names = S.soloNames, n = names.length;
+    const filled = names.map(x => x.trim()).filter(Boolean).length;
+    return `<div class="app">
+      <div class="top"><button class="back grow" data-act="modes">${esc(T("backModes"))}</button>${langToggle()}</div>
+      <header class="brand">${LOGO}<div><h1>${esc(T("modeSolo"))}</h1><p class="muted small">${esc(T("modeSoloD"))}</p></div></header>
+      <div class="card">
+        <span class="eyebrow">${esc(T("seating"))} · ${filled}/8</span>
+        <ol class="plist seats names">${names.map((x, i) => `<li><span class="num">${i + 1}</span>
+          <input type="text" id="sname${i}" data-i="${i}" maxlength="20" autocomplete="off" value="${esc(x)}" placeholder="${esc(T("playerN", { n: i + 1 }))}" aria-label="${esc(T("playerN", { n: i + 1 }))}">
+          <span class="tools"><button class="mini" data-act="sMove" data-i="${i}" data-dir="-1" aria-label="${esc(T("up"))}" ${i === 0 ? "disabled" : ""}>↑</button><button class="mini" data-act="sMove" data-i="${i}" data-dir="1" aria-label="${esc(T("down"))}" ${i === n - 1 ? "disabled" : ""}>↓</button>${n > 4 ? `<button class="mini kick" data-act="sRemove" data-i="${i}" aria-label="${esc(T("remove", { n: x || i + 1 }))}">×</button>` : ""}</span></li>`).join("")}</ol>
+        ${n < 8 ? `<button class="btn small ghost" data-act="sAdd">${esc(T("addPlayer"))}</button>` : ""}
+        <p class="small muted">${esc(T("soloHint"))}</p>
+      </div>
+      <div class="card">
+        <span class="label">${esc(T("turns"))}</span>
+        <div class="seg four" role="group">${["auto", "1", "2", "3"].map(x => `<button data-act="sTurns" data-v="${x}" aria-pressed="${S.soloTurns === x}">${x === "auto" ? esc(T("auto")) : x}</button>`).join("")}</div>
+        <p class="small muted">${esc(T("autoNote", { k: filled >= 6 ? 1 : 2, n: filled }))}</p>
+      </div>
+      <button class="btn" data-act="sStart">${esc(T("start"))}</button>
+      <details class="rules card"><summary>${esc(T("howTo"))}</summary>${rulesList()}</details>
+    </div>`;
+  }
+  function gate(name, hint, label) {
+    return `<div class="card gate center">
+      <span class="eyebrow">${esc(T("passTo"))}</span>
+      <div class="gname">${esc(name)}</div>
+      <p class="muted">${esc(hint)}</p>
+      <button class="btn" data-act="soloOpen">${esc(label)}</button>
+    </div>`;
+  }
+  // whose turn it is to look: the players after the active one, clockwise, who have not seen their card yet
+  function soloNext(room, g) {
+    return seatsAfter(g.activeId).find(id => g.participants.includes(id) && !g.opened[id]) || null;
+  }
+  function soloGame() {
+    const room = S.solo, g = room.game, now = Date.now();
+    const total = R.roundsTotal(room, g);
+    const head = g.phase !== "over" ? `<div class="roundbar"><span class="round">${esc(T("round", { r: g.round, t: total }))}</span>
+      <span class="act">${esc(T("active"))}: <b>${esc(nameOf(g.activeId))}</b></span></div>` : "";
+    let stage = "";
+    if (g.phase === "word") {
+      const a = nameOf(g.activeId);
+      stage = S.soloStep !== "word" ? gate(a, T("passActive"), T("imActive", { n: a }))
+        : `<div class="card accent">
+          <h2>${esc(T("youActive"))}</h2>
+          <p>${esc(T("writeWord"))}</p>
+          <form id="wordForm" class="field" autocomplete="off">
+            <input type="text" id="wordInput" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(T("wordPh"))}" value="${esc(S.draft)}">
+            <button class="btn" type="submit">${esc(T("dealBtn"))}</button>
+          </form>
+        </div>`;
+    } else if (g.phase === "play") {
+      const next = soloNext(room, g);
+      const seen = g.participants.filter(id => g.opened[id]).length;
+      if (next && S.soloStep === "card:" + next) {
+        const gv = R.view(room, next, now).game;
+        stage = `<div class="secret open solo"><span class="face">${cardFace(gv)}</span></div>
+          <button class="btn" data-act="soloHide" data-id="${esc(next)}">${esc(T("hideNext"))}</button>`;
+      } else if (next) {
+        const nm = nameOf(next);
+        stage = `${gate(nm, T("passOther"), T("imPlayer", { n: nm }))}<p class="small muted center">${esc(T("seenOf", { x: seen, y: g.participants.length }))}</p>`;
+      } else {
+        const gv = R.view(room, g.activeId, now).game;
+        stage = `<div class="card center"><h2>${esc(T("allSeen"))}</h2><p class="muted">${esc(T("allSeenHint"))}</p></div>
+          ${orderCard(gv)}
+          <div class="actions"><button class="btn stamp" data-act="sReveal">${esc(T("reveal"))}</button></div>`;
+      }
+    } else if (g.phase === "reveal") {
+      const nx = R.nextActive(room, g);
+      stage = `<div class="card verdict">
+          <span class="eyebrow">${esc(T("wasCons"))}</span>
+          <div class="who">${esc(nameOf(g.conspiratorId))}</div>
+          <span class="eyebrow">${esc(T("wasWord"))}</span>
+          <div class="word small" data-fit>${esc(g.word)}</div>
+        </div>
+        <div class="actions"><button class="btn" data-act="sNext">${esc(nx ? T("nextRound") : T("results"))}${nx ? `<small>${esc(T("nextActive", { n: nameOf(nx) }))}</small>` : ""}</button></div>`;
+    } else if (g.phase === "over") {
+      stage = `<div class="card center"><h2>${esc(T("over"))}</h2><p class="muted">${esc(T("overSub"))}</p></div>
+        ${historyCard(g)}
+        <div class="actions"><button class="btn" data-act="sMore">${esc(T("oneMore"))}</button>
+          <button class="btn ghost" data-act="sAgain">${esc(T("sameAgain"))}</button>
+          <button class="btn quiet" data-act="sSetup">${esc(T("changePlayers"))}</button></div>`;
+    }
+    // past words only on the open table screens, never while the phone is going round
+    const showHist = g.phase === "reveal" || (g.phase === "play" && !soloNext(room, g));
+    return `<div class="app">${soloTop()}${head}<div class="stage">${stage}</div>
+      ${showHist && g.history.length ? `<details class="card hist"><summary>${esc(T("history"))} · ${g.history.length}</summary>${historyList(g)}</details>` : ""}</div>`;
+  }
+  function soloMenu() {
+    const g = S.solo && S.solo.game, items = [];
+    if (g && g.phase === "word") items.push(`<button class="btn ghost" data-act="sSkip">${esc(T("skip", { n: nameOf(g.activeId) }))}</button>`);
+    if (g && g.phase === "play") items.push(`<button class="btn ghost" data-act="sRedeal">${esc(T("redeal"))}</button>`);
+    if (g && g.phase !== "over") items.push(`<button class="btn ghost" data-act="sEnd">${esc(T("endGame"))}</button>`);
+    if (g) items.push(`<button class="btn ghost" data-act="sSetup">${esc(T("changePlayers"))}</button>`);
+    items.push(`<button class="btn ghost" data-act="modes">${esc(T("toMenu"))}</button>`);
+    return `<div class="sheet-bg" data-act="closeMenu"></div><div class="sheet" role="dialog" aria-label="${esc(T("menu"))}">
+      <div class="row"><span class="grow eyebrow">${esc(T("menu"))}</span>${langToggle()}</div>
+      ${items.join("")}
+      <details class="rules"><summary>${esc(T("howTo"))}</summary>${rulesList()}</details>
+      <button class="btn" data-act="closeMenu">${esc(T("close"))}</button></div>`;
+  }
+  function soloStartGame(names) {
+    const now = Date.now();
+    const room = R.createRoom("solo", "s0", names[0], now);
+    names.slice(1).forEach((nm, i) => R.addPlayer(room, "s" + (i + 1), nm, now));
+    room.settings.turns = S.soloTurns;
+    R.act(room, "s0", { type: "start" }, now, rng);
+    S.solo = room; S.soloStep = "gate"; S.draft = ""; S.menu = false;
+    saveSolo(); render();
+  }
+
   /* ---------- render ---------- */
   function screenKey() {
+    if (S.mode === "solo") {
+      const g = S.solo && S.solo.game;
+      return g ? `solo:${g.phase}:${g.round}:${g.key || ""}:${S.soloStep}:${Object.keys(g.opened || {}).length}:${S.menu}` : `solo:setup:${S.soloNames.length}:${S.menu}`;
+    }
+    if (S.mode === "menu" && !S.code) return "modes";
     const g = G();
     if (!S.code || !V()) return "home";
     return g ? `game:${g.phase}:${g.round}:${g.key || ""}:${S.menu}` : `lobby:${S.menu}`;
@@ -432,10 +613,12 @@
     document.documentElement.lang = lang === "uk" ? "uk" : "en";
     const key = screenKey();
     let html;
-    if (!S.code || !V()) html = home();
+    if (S.mode === "solo") { html = S.solo && S.solo.game ? soloGame() : soloSetup(); if (S.menu && S.solo && S.solo.game) html += soloMenu(); }
+    else if (S.mode === "menu" && !S.code) html = modeMenu();
+    else if (!S.code || !V()) html = home();
     else if (!G()) html = lobby();
     else html = gameScreen();
-    if (S.menu && V()) html += menuSheet();
+    if (S.mode !== "solo" && S.menu && V()) html += menuSheet();
     const typing = document.activeElement && root.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
     if (typing && key === lastScreen) {
       // keep the keyboard up on phones: refresh only the live parts
@@ -474,6 +657,50 @@
     const a = b.dataset.act, g = G();
     switch (a) {
       case "lang": lang = b.dataset.v; store.set("lang", lang); render(); return;
+      case "mode":
+        S.mode = b.dataset.v; S.menu = false;
+        if (S.mode === "solo") { store.set("mode", "solo"); S.soloStep = "gate"; if (S.solo && !S.solo.game) S.solo = null; }
+        render();
+        if (S.mode === "online") { const n = document.getElementById("nameInput"); if (n && !n.value) n.focus(); }
+        return;
+      case "modes": S.mode = "menu"; S.menu = false; store.set("mode", null); render(); return;
+      case "sContinue": S.mode = "solo"; S.soloStep = "gate"; store.set("mode", "solo"); render(); return;
+      case "sAdd": if (S.soloNames.length < 8) { S.soloNames.push(""); saveSolo(); render(); const el = document.getElementById("sname" + (S.soloNames.length - 1)); if (el) el.focus(); } return;
+      case "sRemove": if (S.soloNames.length > 4) { S.soloNames.splice(Number(b.dataset.i), 1); saveSolo(); render(); } return;
+      case "sMove": {
+        const i = Number(b.dataset.i), j = i + Number(b.dataset.dir), a2 = S.soloNames;
+        if (j >= 0 && j < a2.length) { [a2[i], a2[j]] = [a2[j], a2[i]]; saveSolo(); render(); }
+        return;
+      }
+      case "sTurns": S.soloTurns = b.dataset.v; saveSolo(); render(); return;
+      case "sStart": {
+        const names = S.soloNames.map(x => R.cleanText(x, R.MAX_NAME)).filter(Boolean);
+        const uniq = new Set(names.map(x => x.toLocaleLowerCase()));
+        if (names.length < R.MIN_PLAYERS || names.length > R.MAX_PLAYERS || uniq.size !== names.length) { toast(T("namesNeeded")); return; }
+        keepAwake();
+        return soloStartGame(names);
+      }
+      case "soloOpen": {
+        keepAwake();
+        const g2 = S.solo && S.solo.game;
+        if (!g2) return;
+        if (g2.phase === "word") S.soloStep = "word";
+        else if (g2.phase === "play") { const nx = soloNext(S.solo, g2); if (nx) S.soloStep = "card:" + nx; }
+        render();
+        if (S.soloStep === "word") { const el = document.getElementById("wordInput"); if (el) el.focus(); }
+        return;
+      }
+      case "soloHide": return soloAct(b.dataset.id, { type: "opened", key: S.solo.game.key });
+      case "sReveal": if (confirm(T("revealQ"))) soloAct(S.solo.game.activeId, { type: "reveal" }); return;
+      case "sNext": return soloAct(S.solo.game.activeId, { type: "next" });
+      case "sMore": return soloAct(S.solo.hostId, { type: "more" });
+      case "sSkip": if (confirm(T("skipQ", { n: nameOf(S.solo.game.activeId) }))) soloAct(S.solo.hostId, { type: "skip" }); return;
+      case "sRedeal": if (confirm(T("soloRedealQ"))) { const w = S.solo.game.word; if (soloAct(S.solo.game.activeId, { type: "redeal" })) S.draft = w || ""; } return;
+      case "sEnd": if (confirm(T("soloEndQ"))) soloAct(S.solo.hostId, { type: "end" }); return;
+      case "sAgain": return soloStartGame(PL().map(p => p.name));
+      case "sSetup":
+        if (S.solo && S.solo.game && S.solo.game.phase !== "over" && !confirm(T("setupQ"))) return;
+        S.soloNames = PL().map(p => p.name); S.solo = null; S.menu = false; saveSolo(); render(); return;
       case "create": return enter("/api/create", {});
       case "join": {
         const code = b.dataset.code || ((document.getElementById("codeInput") || {}).value || "").replace(/\D/g, "");
@@ -518,11 +745,21 @@
     const word = (inp.value || "").trim();
     if (!word) { toast(E("wordRequired")); return; }
     inp.blur();
+    if (S.mode === "solo") { if (soloAct(S.solo.game.activeId, { type: "word", word })) S.draft = ""; return; }
     const r = await act("word", { word });
     if (r.ok) S.draft = "";
   });
-  root.addEventListener("input", e => { if (e.target.id === "wordInput") S.draft = e.target.value; });
+  root.addEventListener("input", e => {
+    if (e.target.id === "wordInput") S.draft = e.target.value;
+    if (/^sname\d$/.test(e.target.id)) { S.soloNames[Number(e.target.dataset.i)] = e.target.value; saveSolo(); }
+  });
   root.addEventListener("keydown", e => {
+    if (e.key === "Enter" && /^sname\d$/.test(e.target.id)) {   // Enter moves to the next name
+      e.preventDefault();
+      const nx = document.getElementById("sname" + (Number(e.target.dataset.i) + 1));
+      if (nx) nx.focus(); else e.target.blur();
+      return;
+    }
     if (e.key === "Enter" && (e.target.id === "codeInput" || e.target.id === "nameInput") && !S.code) {
       e.preventDefault();
       const btn = root.querySelector('[data-act="join"]');
@@ -531,7 +768,11 @@
   });
   window.addEventListener("resize", fitWords);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") { if (S.cardOpen) { S.cardOpen = null; render(); } return; }   // the card closes when the phone is put away
+    if (document.visibilityState === "hidden") {   // the card closes when the phone is put away
+      if (S.cardOpen) { S.cardOpen = null; render(); }
+      if (S.mode === "solo" && /^card:/.test(S.soloStep)) { S.soloStep = "gate"; render(); }
+      return;
+    }
     keepAwake();
     if (S.code && S.token && (!S.es || S.es.readyState === 2 || Date.now() - S.lastMsg > 10000)) connect();
   });
