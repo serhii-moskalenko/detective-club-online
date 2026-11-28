@@ -67,13 +67,15 @@ for (let n = 4; n <= 8; n++) {
   const room = setup(5, rng);
   game.act(room, "p0", { type: "start" }, 1, rng);
   const g = room.game;
-  for (let i = 0; i < 4000; i++) {
+  for (let i = 0; i < 5000; i++) {
     game.act(room, g.activeId, { type: "word", word: "w" }, i, rng);
     counts[g.conspiratorId] = (counts[g.conspiratorId] || 0) + 1;
-    game.act(room, g.activeId, { type: "redeal" }, i, rng);
+    game.act(room, g.activeId, { type: "reveal" }, i, rng);
+    game.act(room, g.activeId, { type: "next" }, i, rng);
+    if (g.phase === "over") game.act(room, "p0", { type: "more" }, i, rng);
   }
   const vals = Object.values(counts);
-  ok(vals.length === 4 && Math.min(...vals) > 850 && Math.max(...vals) < 1150, "conspirator evenly random among the 4 others " + json(counts));
+  ok(vals.length === 5 && Math.min(...vals) > 880 && Math.max(...vals) < 1120, "conspirator evenly random " + json(counts));
 }
 
 /* 3. settings, seating, too few players, max players */
@@ -119,12 +121,14 @@ for (let n = 4; n <= 8; n++) {
     game.act(room, "p0", { type: "skip" }, 6, rng);
     ok(g.activeId !== before && g.round === r && g.turns[before] === 0 || g.turns[before] < 2, "skip passes on and is not counted");
   }
-  // redeal keeps the active player and picks a fresh conspirator later
+  // a changed word keeps the active player AND the conspirator: a new conspirator could be a detective who saw the old word
   const act2 = g.activeId;
-  game.act(room, act2, { type: "word", word: "тиск" }, 7, rng);
+  game.act(room, act2, { type: "word", word: "тикс" }, 7, rng);
+  const keptCons = g.conspiratorId, oldKey = g.key;
   game.act(room, act2, { type: "redeal" }, 7, rng);
-  ok(g.activeId === act2 && g.phase === "word" && !json(game.view(room, room.order.find(x => x !== act2), 7)).includes("тиск"), "redeal: word gone from every view");
+  ok(g.activeId === act2 && g.phase === "word" && !json(game.view(room, room.order.find(x => x !== act2), 7)).includes("тикс"), "redeal: word gone from every view");
   game.act(room, act2, { type: "word", word: "тиск" }, 8, rng);
+  ok(g.conspiratorId === keptCons && g.key !== oldKey, "redeal: same conspirator, cards close (new key)");
   game.act(room, "p0", { type: "end" }, 9, rng);
   ok(g.phase === "over" && g.history.at(-1).word === "тиск", "host ends: the round in play is revealed into history");
   game.act(room, "p0", { type: "more" }, 10, rng);
@@ -134,6 +138,18 @@ for (let n = 4; n <= 8; n++) {
   ok(room.hostId && room.hostId !== "p0" && !room.players.p0, "host quits: host role passes on");
   game.act(room, room.hostId, { type: "lobby" }, 12, rng);
   ok(room.game === null, "back to lobby");
+}
+
+/* 4b. ids from the request are only own properties; text is cut by characters */
+{
+  const rng = seeded(3);
+  const room = setup(4, rng);
+  for (const id of ["__proto__", "constructor", "toString", 5, null])
+    ok(tryAct(room, "p0", { type: "kick", id }, 1, rng) === "stale" && tryAct(room, "p0", { type: "move", id, dir: 1 }, 1, rng) === "stale", "kick/move with id " + String(id) + " refused");
+  ok(tryAct(room, "__proto__", { type: "start" }, 1, rng) === "notInRoom", "unknown actor refused");
+  ok(room.order.length === 4 && Object.keys(room.players).length === 4, "nobody removed by forged ids");
+  const t = game.cleanText("😀".repeat(50), 40);
+  ok(Array.from(t).length === 40 && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t), "emoji never split when cutting");
 }
 
 /* 5. random chaos: no crash, invariants hold */

@@ -14,10 +14,13 @@ const MIN_PLAYERS = 4, MAX_PLAYERS = 8, MAX_NAME = 20, MAX_WORD = 40;
 class GameError extends Error { constructor(code) { super(code); this.code = code; } }
 const fail = code => { throw new GameError(code); };
 
+// j. cut by characters, not UTF-16 units, so an emoji is never split in half
 function cleanText(s, max) {
-  return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+  const t = String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
+  return Array.from(t).slice(0, max).join("").trim();
 }
-const seated = room => room.order.filter(id => room.players[id]);
+const has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
+const seated = room => room.order.filter(id => has(room.players, id));
 // rounds as active per player: the rule (1 with 6+ players, 2 with fewer) unless the host chose a number
 const turnsPerPlayer = (room, n) => (room.settings.turns === "auto" ? (n >= 6 ? 1 : 2) : Number(room.settings.turns));
 
@@ -56,7 +59,7 @@ function beginRound(room, g, activeId) {
 // back to "the active player writes a word": nothing of the old deal survives
 function dealReset(g) {
   g.phase = "word"; g.word = null; g.conspiratorId = null; g.participants = []; g.opened = {};
-  g.key = null;
+  g.key = null; g.keep = null;
 }
 // the next active player clockwise (the order is the seating order) who still has a turn to take
 function nextActive(room, g) {
@@ -80,7 +83,8 @@ function deal(room, g, word, rng, now) {
   if (others.length < MIN_PLAYERS - 1) fail("tooFewPlayers");
   g.word = word;
   g.participants = others;
-  g.conspiratorId = others[Math.floor(rng() * others.length)];
+  g.conspiratorId = g.keep && others.includes(g.keep) ? g.keep : others[Math.floor(rng() * others.length)];
+  g.keep = null;
   g.opened = {};
   g.phase = "play";
   g.key = `${g.round}.${now.toString(36)}`;
@@ -113,8 +117,8 @@ function removePlayer(room, id) {
 }
 
 function act(room, pid, a, now, rng) {
+  if (!has(room.players, pid)) fail("notInRoom");
   const p = room.players[pid];
-  if (!p) fail("notInRoom");
   const host = room.hostId === pid;
   const g = room.game;
   const bump = () => { room.version += 1; room.updatedAt = now; };
@@ -128,14 +132,14 @@ function act(room, pid, a, now, rng) {
     }
     case "move": {   // seating order, so that "to the left" in the app is to the left at the table
       if (!host) fail("hostOnly");
-      const i = room.order.indexOf(a.id), j = i + (a.dir < 0 ? -1 : 1);
+      const i = has(room.players, a.id) ? room.order.indexOf(a.id) : -1, j = i + (Number(a.dir) < 0 ? -1 : 1);
       if (i < 0 || j < 0 || j >= room.order.length) fail("stale");
       [room.order[i], room.order[j]] = [room.order[j], room.order[i]];
       return bump();
     }
     case "kick": {
       if (!host) fail("hostOnly");
-      if (a.id === pid || !room.players[a.id]) fail("stale");
+      if (a.id === pid || !has(room.players, a.id)) fail("stale");
       removePlayer(room, a.id);
       return bump();
     }
@@ -172,7 +176,9 @@ function act(room, pid, a, now, rng) {
     case "redeal": {   // a typo or a word that slipped out: the active player writes a new one
       if (!g || g.phase !== "play") fail("stale");
       if (pid !== g.activeId && !host) fail("activeOrHost");
+      const keep = g.conspiratorId;
       dealReset(g);
+      g.keep = keep;    // the same player stays the conspirator and never sees either word
       return bump();
     }
     case "skip": {     // the active player is away: the turn passes on and is not counted
@@ -267,4 +273,4 @@ function onLoad(room) {
   for (const x of Object.values(room.players)) x.online = false;
 }
 
-module.exports = { MIN_PLAYERS, MAX_PLAYERS, MAX_NAME, MAX_WORD, GameError, cleanText, createRoom, addPlayer, act, view, onLoad, nextActive, roundsTotal };
+module.exports = { has, MIN_PLAYERS, MAX_PLAYERS, MAX_NAME, MAX_WORD, GameError, cleanText, createRoom, addPlayer, act, view, onLoad, nextActive, roundsTotal };

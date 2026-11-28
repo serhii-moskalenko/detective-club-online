@@ -6,8 +6,11 @@
     get(k) { try { return localStorage.getItem("dco:" + k); } catch (e) { return null; } },
     set(k, v) { try { v == null ? localStorage.removeItem("dco:" + k) : localStorage.setItem("dco:" + k, v); } catch (e) {} },
   };
-  if (qs.get("s")) store.set("server", qs.get("s"));
-  const SERVER = (qs.get("s") || store.get("server") || (window.DCO && window.DCO.server) || "").replace(/\/+$/, "");
+  const DEFAULT_SERVER = ((window.DCO && window.DCO.server) || "").replace(/\/+$/, "");
+  const fromLink = (qs.get("s") || "").replace(/\/+$/, "");
+  // a server from a link is used for this visit only and must be https (or plain http on a local network address)
+  const okServer = u => /^https:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?(\/[^\s?#]*)?$/.test(u);
+  const SERVER = fromLink && okServer(fromLink) ? fromLink : DEFAULT_SERVER;
   const sameOrigin = !SERVER;
   const api = p => SERVER + p;
 
@@ -39,13 +42,13 @@
       youActive: "Ви — активний гравець", writeWord: "Вигадайте слово, яке ви опишете двома картами з руки. Першу карту покладіть горілиць у центр столу.",
       wordPh: "Ваше слово", dealBtn: "Роздати слово", waitWord: "{n} вигадує слово…", waitWordHint: "Коли слово буде готове, на вашому телефоні з’явиться прихована картка.",
       yourCard: "Ваша картка", tapOpen: "Торкніться, щоб відкрити", tapClose: "Торкніться, щоб закрити",
-      word: "Слово", yourWord: "Ваше слово", conspirator: "Ви — змовник",
-      consHint: "Слова ви не знаєте. Кладіть карти так, ніби знаєте його, і не видайте себе.",
-      detHint: "Не показуйте екран сусідам.", activeHint: "Тільки ви та детективи знаєте це слово. Хто змовник, не знає ніхто.",
+      word: "Слово", yourWord: "Ваше слово", conspirator: "Змовник",
+      consHint: "Ви — змовник. Слова ви не знаєте: кладіть карти так, ніби знаєте його.",
+      detHint: "Ви — детектив. Не показуйте екран сусідам і шукайте змовника.", activeHint: "Тільки ви та детективи знаєте це слово. Хто змовник, не знає ніхто.",
       order: "Порядок ходу", first: "Карта 1", second: "Карта 2", firstLine: "по колу: {list}", secondLine: "{a}, потім по колу: {list}",
       thenDiscuss: "Далі обговорення й голосування фішками.", opened: "Подивилися картку: {x} з {y}",
       reveal: "Розкрити змовника", revealQ: "Розкрити змовника? Спершу проголосуйте фішками.", redeal: "Переписати слово",
-      redealQ: "Роздати слово заново? Буде обрано нового змовника.", waitReveal: "Після голосування {n} розкриє змовника.",
+      redealQ: "Ввести інше слово? Змовник лишиться той самий, картки закриються.", waitReveal: "Після голосування {n} розкриє змовника.",
       midRound: "Ви приєдналися посеред раунду. Картку отримаєте в наступному.",
       wasCons: "Змовник", wasWord: "Слово", nextRound: "Наступний раунд", nextActive: "Далі активний: {n}", results: "До підсумків",
       waitNext: "Наступний раунд почне {n} або ведучий.",
@@ -89,13 +92,13 @@
       youActive: "You are the active player", writeWord: "Think of a word you will describe with two cards from your hand. Play the first card face up in the middle of the table.",
       wordPh: "Your word", dealBtn: "Deal the word", waitWord: "{n} is thinking of a word…", waitWordHint: "When the word is ready, a hidden card appears on your phone.",
       yourCard: "Your card", tapOpen: "Tap to open", tapClose: "Tap to close",
-      word: "Word", yourWord: "Your word", conspirator: "You are the conspirator",
-      consHint: "You don’t know the word. Play your cards as if you did, and don’t give yourself away.",
-      detHint: "Don’t show your screen to your neighbours.", activeHint: "Only you and the detectives know this word. Nobody knows who the conspirator is.",
+      word: "Word", yourWord: "Your word", conspirator: "Conspirator",
+      consHint: "You are the conspirator. You don’t know the word: play your cards as if you did.",
+      detHint: "You are a detective. Keep your screen hidden and find the conspirator.", activeHint: "Only you and the detectives know this word. Nobody knows who the conspirator is.",
       order: "Turn order", first: "Card 1", second: "Card 2", firstLine: "clockwise: {list}", secondLine: "{a}, then clockwise: {list}",
       thenDiscuss: "Then discussion and voting with the tokens.", opened: "Looked at their card: {x} of {y}",
       reveal: "Reveal the conspirator", revealQ: "Reveal the conspirator? Vote with the tokens first.", redeal: "Change the word",
-      redealQ: "Deal the word again? A new conspirator will be chosen.", waitReveal: "After the vote {n} reveals the conspirator.",
+      redealQ: "Type another word? The conspirator stays the same, the cards close.", waitReveal: "After the vote {n} reveals the conspirator.",
       midRound: "You joined mid-round. You get a card in the next round.",
       wasCons: "Conspirator", wasWord: "Word", nextRound: "Next round", nextActive: "Next active: {n}", results: "To the summary",
       waitNext: "{n} or the host starts the next round.",
@@ -171,7 +174,7 @@
     es.onmessage = e => {
       S.lastMsg = Date.now();
       let v; try { v = JSON.parse(e.data); } catch (err) { return; }
-      if (v.kicked) { leave(E("kicked")); return; }
+      if (v.kicked) { leave(S.quitting ? null : E("kicked")); S.quitting = false; return; }
       S.view = v; S.conn = "live"; retryDelay = 2000;
       onNewView();
       render();
@@ -209,7 +212,7 @@
     if (!j.ok) return;
     S.token = j.token; S.code = j.code;
     store.set("token:" + SERVER, j.token); store.set("room", j.code);
-    if (joinCode) history.replaceState(null, "", location.pathname + (sameOrigin ? "" : `?s=${encodeURIComponent(SERVER)}`));
+    if (joinCode) history.replaceState(null, "", location.pathname + (SERVER === DEFAULT_SERVER ? "" : `?s=${encodeURIComponent(SERVER)}`));
     connect();
     render();
   }
@@ -246,6 +249,8 @@
     S.lastPhase = sig;
     if (!g) return;
     if (g.key !== S.lastKey) { S.cardOpen = null; S.lastKey = g.key; }
+    if (g.activeId !== you.id || g.round !== S.draftRound) S.draft = "";   // a draft never outlives the turn it was typed in
+    S.draftRound = g.round;
     if (first) return;
     if (g.phase === "play" && g.role !== "waiting") { chime([660, 880]); buzz([180, 80, 180]); if (g.role !== "active") toast(T("newRound")); }
     else if (g.phase === "word" && g.activeId === you.id) { chime([520, 780]); buzz(200); }
@@ -297,7 +302,7 @@
   }
   function lobby() {
     const v = V(), you = v.you, host = you.host, n = v.players.length;
-    const link = location.origin + location.pathname + `?room=${v.code}` + (sameOrigin ? "" : `&s=${encodeURIComponent(SERVER)}`);
+    const link = location.origin + location.pathname + `?room=${v.code}` + (SERVER === DEFAULT_SERVER ? "" : `&s=${encodeURIComponent(SERVER)}`);
     const turns = v.settings.turns;
     const canStart = n >= v.min && n <= v.max;
     return `<div class="app">${topBar()}
@@ -338,14 +343,14 @@
   function secretCard(g) {
     const open = S.cardOpen === g.key;
     let face;
-    if (g.role === "conspirator") face = `<span class="eyebrow">${esc(T("yourCard"))}</span><div class="mask" aria-hidden="true">${MASK}</div><div class="cons">${esc(T("conspirator"))}</div><p class="hint">${esc(T("consHint"))}</p>`;
-    else face = `<span class="eyebrow">${esc(g.role === "active" ? T("yourWord") : T("word"))}</span><div class="word" data-fit>${esc(g.word)}</div><p class="hint">${esc(g.role === "active" ? T("activeHint") : T("detHint"))}</p>`;
+    // the conspirator's card looks like everyone else's from across the table: same paper, same ink, same layout
+    if (g.role === "conspirator") face = `<span class="eyebrow">${esc(T("yourCard"))}</span><div class="word" data-fit>${esc(T("conspirator"))}</div><p class="hint">${esc(T("consHint"))}</p>`;
+    else face = `<span class="eyebrow">${esc(g.role === "active" ? T("yourWord") : T("yourCard"))}</span><div class="word" data-fit>${esc(g.word)}</div><p class="hint">${esc(g.role === "active" ? T("activeHint") : T("detHint"))}</p>`;
     return `<button class="secret${open ? " open" : ""}" data-act="card" aria-expanded="${open}">
       ${open ? `<span class="face">${face}<span class="tap">${esc(T("tapClose"))}</span></span>`
         : `<span class="back"><span class="seal" aria-hidden="true">${LOGO}</span><span class="eyebrow">${esc(T("yourCard"))}</span><span class="tap big">${esc(T("tapOpen"))}</span></span>`}
     </button>`;
   }
-  const MASK = `<svg viewBox="0 0 120 48" aria-hidden="true"><path d="M6 14c18-10 36-6 54 4 18-10 36-14 54-4-2 18-14 28-28 28-12 0-20-8-26-14-6 6-14 14-26 14C20 42 8 32 6 14z" fill="var(--stamp)"/><ellipse cx="36" cy="22" rx="9" ry="6" fill="var(--paper)"/><ellipse cx="84" cy="22" rx="9" ry="6" fill="var(--paper)"/></svg>`;
   function orderCard(g) {
     const rest = seatsAfter(g.activeId).filter(id => !g.participants || g.participants.includes(id)).map(nameOf).map(esc).join(" → ");
     const opened = g.participants ? `<p class="small muted" data-live="opened">${esc(T("opened", { x: g.opened.length, y: g.participants.length }))}</p>` : "";
@@ -451,12 +456,13 @@
     el.innerHTML = "";
     try { new window.QRCode(el, { text: el.dataset.link, width: 132, height: 132, colorDark: "#14171F", colorLight: "#FFFFFF" }); el.dataset.done = el.dataset.link; } catch (e) {}
   }
-  // long words shrink to fit the card
+  // long words shrink to fit the card; a phrase that still does not fit wraps onto more lines
   function fitWords() {
     for (const el of root.querySelectorAll("[data-fit]")) {
-      el.style.fontSize = "";
+      el.style.fontSize = ""; el.classList.remove("wrap");
       let size = parseFloat(getComputedStyle(el).fontSize), guard = 0;
-      while (el.scrollWidth > el.clientWidth + 1 && size > 14 && guard++ < 40) { size -= 2; el.style.fontSize = size + "px"; }
+      while (el.scrollWidth > el.clientWidth + 1 && size > 22 && guard++ < 40) { size -= 2; el.style.fontSize = size + "px"; }
+      if (el.scrollWidth > el.clientWidth + 1) el.classList.add("wrap");
     }
   }
 
@@ -502,7 +508,7 @@
       case "skip": if (confirm(T("skipQ", { n: nameOf(g.activeId) }))) { S.menu = false; act("skip"); } return;
       case "end": if (confirm(T("endQ"))) { S.menu = false; act("end"); } return;
       case "lobby": if (confirm(T("lobbyQ"))) { S.menu = false; act("lobby"); } return;
-      case "quit": if (confirm(T("leaveQ"))) { const r = await act("quit"); if (r.ok) leave(); } return;
+      case "quit": if (confirm(T("leaveQ"))) { S.quitting = true; const r = await act("quit"); if (r.ok) { if (S.code) leave(); } else S.quitting = false; } return;
     }
   });
   root.addEventListener("submit", async e => {

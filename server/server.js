@@ -27,6 +27,7 @@ const HOST_HANDOVER_MS = 60 * 1000;
 const MAX_ROOMS = 300;
 const MAX_BODY = 4096;
 const PREFIX = "/detective";
+const HEARTBEAT_MS = Number(process.env.HEARTBEAT_MS) || 15000;   // tests make it short
 
 const rooms = new Map();        // code -> room
 const conns = new Map();        // code -> Set<{res, pid}>
@@ -76,15 +77,22 @@ function identify(token) {
   if (typeof token === "string" && /^[a-f0-9]{32}$/.test(token) && tokens.has(token)) return { token, pid: tokens.get(token), known: true };
   return { token: crypto.randomBytes(16).toString("hex"), pid: crypto.randomBytes(6).toString("hex"), known: false };
 }
-// simple per-address limits for the public URL (behind Tailscale Funnel the address comes in X-Forwarded-For)
+// simple per-address limits for the public URL. Behind Tailscale Funnel the address comes in X-Forwarded-For;
+// the proxy appends the real one last, anything before it was sent by the caller and can be forged.
 const hits = new Map();
-function limit(req, kind, max) {
-  const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?";
-  const key = kind + "|" + ip, t = now();
+function clientIp(req) {
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",").map(x => x.trim()).filter(Boolean);
+  return xff[xff.length - 1] || req.socket.remoteAddress || "?";
+}
+function bucket(key, max) {
+  const t = now();
   const list = (hits.get(key) || []).filter(x => t - x < 10 * 60 * 1000);
   if (list.length >= max) throw new game.GameError("tooMany");
   list.push(t); hits.set(key, list);
 }
+function limit(req, kind, max) { bucket(kind + "|" + clientIp(req), max); }
+// wrong room codes: per address, and in total, so 4-digit codes cannot be scanned from many addresses either
+function badCode(req) { limit(req, "badcode", 30); bucket("badcode|*", 300); }
 function send(res, code, obj) {
   res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors() });
   res.end(JSON.stringify(obj));
@@ -96,18 +104,27 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on("data", c => { size += c.length; if (size > MAX_BODY) { reject(new game.GameError("badRequest")); req.destroy(); } else chunks.push(c); });
-    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}); } catch (e) { reject(new game.GameError("badRequest")); } });
+    req.on("end", () => {
+      let v;
+      try { v = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}; } catch (e) { return reject(new game.GameError("badRequest")); }
+      if (!v || typeof v !== "object" || Array.isArray(v)) return reject(new game.GameError("badRequest"));
+      resolve(v);
+    });
     req.on("error", reject);
   });
 }
+const live = res => !res.writableEnded && !res.destroyed;
+function sse(res, text) { if (live(res)) res.write(text); }
 function broadcast(room) {
   const set = conns.get(room.code);
   if (set) {
     const t = now();
-    for (const c of set) {
-      if (!room.players[c.pid]) { c.res.write(`data: {"kicked":true}\n\n`); c.res.end(); set.delete(c); continue; }
-      c.res.write(`data: ${JSON.stringify(game.view(room, c.pid, t))}\n\n`);
+    for (const c of [...set]) {
+      if (!live(c.res)) { set.delete(c); continue; }
+      if (!game.has(room.players, c.pid)) { sse(c.res, `data: {"kicked":true}\n\n`); c.res.end(); set.delete(c); continue; }
+      sse(c.res, `data: ${JSON.stringify(game.view(room, c.pid, t))}\n\n`);
     }
+    if (!set.size) conns.delete(room.code);
   }
   save();
 }
@@ -125,30 +142,37 @@ async function api(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/check") {
     const room = rooms.get(url.searchParams.get("code") || "");
     const pid = tokens.get(url.searchParams.get("token") || "");
-    return send(res, 200, { ok: true, room: !!room, member: !!(room && pid && room.players[pid]) });
+    if (!room) badCode(req);
+    return send(res, 200, { ok: true, room: !!room, member: !!(room && pid && game.has(room.players, pid)) });
   }
 
   if (req.method === "GET" && url.pathname === "/api/events") {
     const room = rooms.get(url.searchParams.get("code") || "");
     const tok = url.searchParams.get("token") || "";
     const pid = tokens.get(tok);
-    if (!room || !pid || !room.players[pid]) return send(res, 404, { ok: false, error: "notInRoom" });
+    if (!room || !pid || !game.has(room.players, pid)) return send(res, 404, { ok: false, error: "notInRoom" });
     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no", ...cors() });
     res.write(`retry: 2000\n\n`);
     const c = { res, pid };
     if (!conns.has(room.code)) conns.set(room.code, new Set());
     const mine = [...conns.get(room.code)].filter(x => x.pid === pid);
-    if (mine.length >= 3) { mine[0].res.end(); conns.get(room.code).delete(mine[0]); }   // at most 3 streams per player
+    if (mine.length >= 3) { conns.get(room.code).delete(mine[0]); mine[0].res.end(); }   // at most 3 streams per player
     conns.get(room.code).add(c);
     setOnline(room, pid);
     broadcast(room);
-    const hb = setInterval(() => res.write(`event: ping\ndata: {}\n\n`), 15000);
-    req.on("close", () => {
+    const hb = setInterval(() => sse(res, `event: ping\ndata: {}\n\n`), HEARTBEAT_MS);
+    res.on("error", () => {});
+    let closed = false;
+    const onClose = () => {
+      if (closed) return;
+      closed = true;
       clearInterval(hb);
       const set = conns.get(room.code);
       if (set) { set.delete(c); if (!set.size) conns.delete(room.code); }
       if (rooms.has(room.code) && setOnline(room, pid)) broadcast(room);
-    });
+    };
+    req.on("close", onClose);
+    res.on("close", onClose);
     return;
   }
 
@@ -167,7 +191,8 @@ async function api(req, res, url) {
   }
   if (url.pathname === "/api/join") {
     const room = rooms.get(String(body.code || "").trim());
-    if (!room) { limit(req, "badcode", 30); throw new game.GameError("noRoom"); }
+    if (body.token != null && typeof body.token !== "string") throw new game.GameError("badRequest");   // a new phone sends null
+    if (!room) { badCode(req); throw new game.GameError("noRoom"); }
     const { token, pid } = identify(body.token);
     if (!room.players[pid]) {
       game.addPlayer(room, pid, body.name, now());
@@ -178,11 +203,14 @@ async function api(req, res, url) {
   }
   if (url.pathname === "/api/action") {
     const room = rooms.get(String(body.code || ""));
-    const pid = tokens.get(body.token || "");
+    const pid = typeof body.token === "string" ? tokens.get(body.token) : undefined;
     if (!room || !pid) throw new game.GameError("noRoom");
     const before = room.version;
     try { game.act(room, pid, body, now(), rng); }
-    finally { if (room.version !== before) broadcast(room); }   // e.g. a timeout recorded just before a late press
+    finally {
+      if (room.version !== before) broadcast(room);
+      if (!Object.keys(room.players).length) { rooms.delete(room.code); save(); }   // the last player left
+    }
     return send(res, 200, { ok: true });
   }
   return send(res, 404, { ok: false, error: "notFound" });
@@ -191,7 +219,8 @@ async function api(req, res, url) {
 /* ---------- static files (the web client) ---------- */
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 function serveStatic(req, res, url) {
-  let rel = decodeURIComponent(url.pathname);
+  let rel;
+  try { rel = decodeURIComponent(url.pathname); } catch (e) { res.writeHead(400); return res.end(); }
   if (rel.endsWith("/")) rel += "index.html";
   const file = path.normalize(path.join(WEB_DIR, rel));
   if (!file.startsWith(WEB_DIR + path.sep)) { res.writeHead(403); return res.end(); }

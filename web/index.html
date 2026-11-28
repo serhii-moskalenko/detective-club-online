@@ -2,6 +2,8 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
+<script>/* opened as https://<host>/detective (no slash): relative files would load from another site on that host */
+if (/\/detective$/.test(location.pathname)) location.replace(location.pathname + "/" + location.search + location.hash);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Detective Club Online</title>
 <meta name="description" content="Неофіційний компаньйон до настільної гри Detective Club: слово й змовник на телефоні кожного гравця.">

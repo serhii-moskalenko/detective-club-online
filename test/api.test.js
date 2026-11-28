@@ -8,7 +8,7 @@ const base = `http://127.0.0.1:${PORT}`;
 let checks = 0, fails = 0;
 const ok = (c, m) => { checks++; console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
 const start = () => new Promise(res => {
-  const p = spawn(process.execPath, [path.join(__dirname, "..", "server", "server.js")], { env: { ...process.env, PORT, HOST: "127.0.0.1", DATA_DIR: DATA } });
+  const p = spawn(process.execPath, [path.join(__dirname, "..", "server", "server.js")], { env: { ...process.env, PORT, HOST: "127.0.0.1", DATA_DIR: DATA, HEARTBEAT_MS: "200" } });
   p.stdout.on("data", d => { if (String(d).includes("localhost")) res(p); });
   p.stderr.on("data", d => process.stderr.write(d));
 });
@@ -98,6 +98,35 @@ async function stream(code, token, prefix = "") {
   const again = await post("/api/join", { code, token: ps[2].token, name: "Марта" });
   ok(again.ok && again.pid === ps[2].pid, "rejoin with the device token keeps the same seat");
   back.close();
+
+  /* holes found in review */
+  const nb = await fetch(base + "/api/action", { method: "POST", body: "null" }).then(r => r.json());
+  ok(nb.error === "badRequest", "null body refused, server alive");
+  const arr = await fetch(base + "/api/join", { method: "POST", body: JSON.stringify({ code, name: "X", token: { a: 1 } }) }).then(r => r.json());
+  ok(arr.error === "badRequest", "non-string token refused");
+  const fresh = await post("/api/join", { code, name: "Новенький", token: null });
+  ok(fresh.ok, "a new phone (token null) can join");
+  await act(code, ps[0].token, "kick", { id: fresh.pid });
+  ok((await fetch(base + "/%E0%A4%A")).status === 400, "malformed URL: 400, not a server error");
+  // forged X-Forwarded-For entries do not reset the wrong-code limit (the real address is the last one)
+  let blocked = false;
+  for (let i = 0; i < 40 && !blocked; i++) {
+    const j = await fetch(base + "/api/check?code=0&token=x", { headers: { "X-Forwarded-For": `10.0.0.${i}, 9.9.9.9` } }).then(r => r.json());
+    blocked = j.error === "tooMany";
+  }
+  ok(blocked, "code scanning through /api/check is limited, forged X-Forwarded-For does not help");
+  // a kicked player's open stream is closed, and the heartbeat never writes to it again (that used to be able to crash)
+  const room2 = await post("/api/create", { name: "Хост", token: "f".repeat(32) });
+  const guest = await post("/api/join", { code: room2.code, name: "Гість" });
+  const gs = [await stream(room2.code, guest.token), await stream(room2.code, guest.token), await stream(room2.code, guest.token), await stream(room2.code, guest.token)];
+  await act(room2.code, room2.token, "kick", { id: guest.pid });
+  await new Promise(r => setTimeout(r, 1200));
+  ok((await fetch(base + "/api/health").then(r => r.json()).catch(() => ({}))).ok === true, "server alive after kicking a player with 4 open streams and heartbeats");
+  ok(gs.some(s => s.views.some(v => v.kicked)), "kicked player's phone is told");
+  gs.forEach(s => s.close());
+  // the last player leaving removes the room
+  await act(room2.code, room2.token, "quit");
+  ok((await post("/api/join", { code: room2.code, name: "Хтось" })).error === "noRoom", "empty room deleted at once");
   srv.kill();
   fs.rmSync(DATA, { recursive: true, force: true });
   console.log(`${checks - fails}/${checks} checks passed`);
