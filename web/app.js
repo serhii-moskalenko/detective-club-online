@@ -1,6 +1,7 @@
 "use strict";
 /* Detective Club Online — client. Renders whatever the server says this player may see. */
 (function () {
+  const BUILD = "dev";   // set to the commit by the Pages workflow; "dev" when served by node
   const qs = new URLSearchParams(location.search);
   const store = {
     get(k) { try { return localStorage.getItem("dco:" + k); } catch (e) { return null; } },
@@ -777,6 +778,23 @@
     if (S.code && S.token && (!S.es || S.es.readyState === 2 || Date.now() - S.lastMsg > 10000)) connect();
   });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitWords).catch(() => {});
+
+  // GitHub Pages lets a browser keep the files for 10 minutes. When the site has a newer version,
+  // refresh the cached page once and reload (the game itself is kept on the phone / server).
+  function checkUpdate() {
+    if (BUILD === "dev") return;
+    fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(v => {
+      if (!v || typeof v.v !== "string" || v.v === BUILD) return;
+      const el = document.activeElement;
+      if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;   // not while someone types; next time
+      let tried = null; try { tried = sessionStorage.getItem("dco:upd"); } catch (e) {}
+      if (tried === v.v) return;                                  // once per version: never a reload loop
+      try { sessionStorage.setItem("dco:upd", v.v); } catch (e) {}
+      fetch(location.href.split("#")[0], { cache: "reload" }).catch(() => {}).then(() => location.reload());
+    }).catch(() => {});
+  }
+  checkUpdate();
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
 
   if (S.code && S.token && !(joinCode && joinCode !== S.code)) connect();
   else if (joinCode && joinCode !== S.code) { S.code = null; }

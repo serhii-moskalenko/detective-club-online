@@ -20,6 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stamp the version (fresh files after each deploy, see checkUpdate in app.js)
+        run: |
+          v="${GITHUB_SHA::8}"
+          printf '{"v":"%s"}\n' "$v" > web/version.json
+          sed -i "s/const BUILD = \"dev\"/const BUILD = \"$v\"/" web/app.js
+          sed -i -E "s/(src|href)=\"(config\.js|rules\.js|app\.js|style\.css)\"/\1=\"\2?v=$v\"/g" web/index.html
+          grep -q "BUILD = \"$v\"" web/app.js
+          test "$(grep -c "?v=$v" web/index.html)" = 4
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
