@@ -25,9 +25,12 @@ async function play(engine, label, width) {
   await P.goto(base + "/");
   await P.click('[data-act="mode"][data-v="solo"]');
   ok((await txt()).includes("Гравці за столом"), `${label}: setup screen`);
-  await P.click('[data-act="sStart"]');
-  ok(await P.locator(".gate").count() === 0, `${label}: cannot start with empty names`);
+  ok((await txt()).includes("4/8"), `${label}: 4 empty rows count as 4 players`);
   await P.click('[data-act="sAdd"]');
+  ok((await txt()).includes("5/8"), `${label}: an added row counts at once`);
+  await P.fill("#sname0", "Оля"); await P.fill("#sname1", "оля");
+  await P.click('[data-act="sStart"]');
+  ok(await P.locator(".gate").count() === 0, `${label}: repeated names refused`);
   for (let i = 0; i < 5; i++) await P.fill("#sname" + i, NAMES[i]);
   await P.click('[data-act="sMove"][data-i="4"][data-dir="-1"]');     // Ірина up: Оля Петро Марта Ірина Андрій
   const order = await P.$$eval(".names input", els => els.map(e => e.value));
@@ -123,6 +126,27 @@ async function play(engine, label, width) {
   await ctx.close();
 }
 
+// the case from a real phone: 4 default rows left empty, one row added, only the first name typed
+async function defaults(engine, label) {
+  const ctx = await engine.newContext({ viewport: { width: 390, height: 740 }, hasTouch: true });
+  const P = await ctx.newPage();
+  await P.goto(base + "/");
+  await P.click('[data-act="mode"][data-v="solo"]');
+  await P.click('[data-act="sAdd"]');
+  await P.fill("#sname0", "1");
+  const t0 = await P.evaluate(() => document.getElementById("root").textContent);
+  ok(t0.includes("5/8") && t0.includes("Раунд") === false, `${label}: 1 typed + 4 empty rows shows 5/8`);
+  await P.click('[data-act="sStart"]');
+  ok(await P.waitForSelector(".gate", { timeout: 5000 }).then(() => true, () => false), `${label}: starts with empty rows`);
+  const t = await P.evaluate(() => document.getElementById("root").textContent);
+  ok(t.includes("Раунд 1 із 10"), `${label}: 5 players → 10 rounds`);
+  const names = await P.evaluate(() => JSON.parse(localStorage.getItem("dco:solo")).order.length);
+  ok(names === 5, `${label}: 5 seats in the game`);
+  const all = await P.evaluate(() => { const r = JSON.parse(localStorage.getItem("dco:solo")); return r.order.map(id => r.players[id].name).join(","); });
+  ok(all === "1,Гравець 2,Гравець 3,Гравець 4,Гравець 5", `${label}: empty rows play under their numbers (${all})`);
+  await ctx.close();
+}
+
 (async () => {
   let srv = null;
   if (!process.env.E2E_BASE) {
@@ -130,9 +154,10 @@ async function play(engine, label, width) {
     await new Promise(r => srv.stdout.on("data", d => String(d).includes("localhost") && r()));
   }
   const cr = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
+  await defaults(cr, "chromium");
   await play(cr, "chromium", 320);
   const wk = await webkit.launch().catch(() => null);
-  if (wk) { await play(wk, "webkit", 390); await wk.close(); } else ok(false, "WebKit available");
+  if (wk) { await defaults(wk, "webkit"); await play(wk, "webkit", 390); await wk.close(); } else ok(false, "WebKit available");
   await cr.close();
   if (srv) srv.kill();
   fs.rmSync(DATA, { recursive: true, force: true });

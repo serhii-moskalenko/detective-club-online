@@ -59,8 +59,8 @@
       modeTitle: "Як граємо?", modeSolo: "На одному телефоні", modeSoloD: "Телефон передаєте по колу: кожен таємно дивиться свою картку й передає далі.",
       modeOnline: "Кожен зі свого телефона", modeOnlineD: "Ведучий створює гру, інші приєднуються за кодом або QR-кодом.",
       continueSolo: "Продовжити гру на одному телефоні", backModes: "← Вибір режиму", onePhone: "Один телефон",
-      soloHint: "Впишіть імена по колу, за годинниковою стрілкою, починаючи з будь-кого. Телефон ходитиме в цьому порядку.",
-      playerN: "Гравець {n}", addPlayer: "+ Додати гравця", remove: "Прибрати {n}", namesNeeded: "Впишіть від 4 до 8 різних імен.",
+      soloHint: "Впишіть імена по колу, за годинниковою стрілкою, починаючи з будь-кого. Телефон ходитиме в цьому порядку. Порожній рядок — теж гравець, під своїм номером.",
+      playerN: "Гравець {n}", addPlayer: "+ Додати гравця", remove: "Прибрати {n}", namesNeeded: "Імена не мають повторюватися.",
       passTo: "Передайте телефон", passActive: "Активний гравець вигадує слово. Інші не дивляться на екран.", passOther: "Тільки цей гравець дивиться на екран.",
       imActive: "Я {n} — ввести слово", imPlayer: "Я {n} — показати картку", hideNext: "Запам’ятав(-ла) — сховати",
       allSeen: "Усі подивилися свої картки", allSeenHint: "Покладіть телефон на стіл і грайте картами. Після голосування розкрийте змовника.",
@@ -120,8 +120,8 @@
       modeTitle: "How do you play?", modeSolo: "On one phone", modeSoloD: "Pass the phone around: everyone secretly looks at their card and passes it on.",
       modeOnline: "Everyone on their own phone", modeOnlineD: "The host creates a game, the others join by code or QR code.",
       continueSolo: "Continue the one-phone game", backModes: "← Choose mode", onePhone: "One phone",
-      soloHint: "Enter the names clockwise round the table, starting with anyone. The phone goes round in this order.",
-      playerN: "Player {n}", addPlayer: "+ Add a player", remove: "Remove {n}", namesNeeded: "Enter 4 to 8 different names.",
+      soloHint: "Enter the names clockwise round the table, starting with anyone. The phone goes round in this order. An empty row is a player too, under its number.",
+      playerN: "Player {n}", addPlayer: "+ Add a player", remove: "Remove {n}", namesNeeded: "Names must not repeat.",
       passTo: "Pass the phone to", passActive: "The active player thinks of a word. Nobody else looks at the screen.", passOther: "Only this player looks at the screen.",
       imActive: "I am {n} — type the word", imPlayer: "I am {n} — show my card", hideNext: "Got it — hide",
       allSeen: "Everyone has seen their card", allSeenHint: "Put the phone on the table and play your cards. After the vote, reveal the conspirator.",
@@ -487,12 +487,11 @@
   const soloTop = () => `<div class="top"><span class="chip gcode">${esc(T("onePhone"))}</span><span class="grow"></span><button class="chip" data-act="menu">${esc(T("menu"))}</button></div>`;
   function soloSetup() {
     const names = S.soloNames, n = names.length;
-    const filled = names.map(x => x.trim()).filter(Boolean).length;
     return `<div class="app">
       <div class="top"><button class="back grow" data-act="modes">${esc(T("backModes"))}</button>${langToggle()}</div>
       <header class="brand">${LOGO}<div><h1>${esc(T("modeSolo"))}</h1><p class="muted small">${esc(T("modeSoloD"))}</p></div></header>
       <div class="card">
-        <span class="eyebrow">${esc(T("seating"))} · ${filled}/8</span>
+        <span class="eyebrow">${esc(T("seating"))} · ${n}/8</span>
         <ol class="plist seats names">${names.map((x, i) => `<li><span class="num">${i + 1}</span>
           <input type="text" id="sname${i}" data-i="${i}" maxlength="20" autocomplete="off" value="${esc(x)}" placeholder="${esc(T("playerN", { n: i + 1 }))}" aria-label="${esc(T("playerN", { n: i + 1 }))}">
           <span class="tools"><button class="mini" data-act="sMove" data-i="${i}" data-dir="-1" aria-label="${esc(T("up"))}" ${i === 0 ? "disabled" : ""}>↑</button><button class="mini" data-act="sMove" data-i="${i}" data-dir="1" aria-label="${esc(T("down"))}" ${i === n - 1 ? "disabled" : ""}>↓</button>${n > 4 ? `<button class="mini kick" data-act="sRemove" data-i="${i}" aria-label="${esc(T("remove", { n: x || i + 1 }))}">×</button>` : ""}</span></li>`).join("")}</ol>
@@ -502,7 +501,7 @@
       <div class="card">
         <span class="label">${esc(T("turns"))}</span>
         <div class="seg four" role="group">${["auto", "1", "2", "3"].map(x => `<button data-act="sTurns" data-v="${x}" aria-pressed="${S.soloTurns === x}">${x === "auto" ? esc(T("auto")) : x}</button>`).join("")}</div>
-        <p class="small muted">${esc(T("autoNote", { k: filled >= 6 ? 1 : 2, n: filled }))}</p>
+        <p class="small muted">${esc(T("autoNote", { k: n >= 6 ? 1 : 2, n }))}</p>
       </div>
       <button class="btn" data-act="sStart">${esc(T("start"))}</button>
       <details class="rules card"><summary>${esc(T("howTo"))}</summary>${rulesList()}</details>
@@ -674,7 +673,8 @@
       }
       case "sTurns": S.soloTurns = b.dataset.v; saveSolo(); render(); return;
       case "sStart": {
-        const names = S.soloNames.map(x => R.cleanText(x, R.MAX_NAME)).filter(Boolean);
+        // every row is a player; an empty row plays under its placeholder name ("Гравець 3")
+        const names = S.soloNames.map((x, i) => R.cleanText(x, R.MAX_NAME) || T("playerN", { n: i + 1 }));
         const uniq = new Set(names.map(x => x.toLocaleLowerCase()));
         if (names.length < R.MIN_PLAYERS || names.length > R.MAX_PLAYERS || uniq.size !== names.length) { toast(T("namesNeeded")); return; }
         keepAwake();
